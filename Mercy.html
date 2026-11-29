@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mercy</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@300;500&display=swap" rel="stylesheet">
+<style>
+:root{--violet:#2a0a6b;--ink:#12043a;--magenta:#d4147a;--orange:#ff7a1a;--yellow:#f5e61a;--mint:#2ee6a0;--text:#fff6e8;
+color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*::before,*::after{box-sizing:inherit}
+html,body{height:100%;margin:0;background:var(--violet);color:var(--text);font-family:"Bricolage Grotesque",system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;background:
+linear-gradient(135deg,var(--violet),var(--magenta),var(--orange),var(--yellow),var(--mint))}
+#eyes{position:fixed;left:50%;top:40%;width:min(86vw,760px);transform:translate(-50%,-50%);filter:drop-shadow(0 0 18px rgba(18,4,58,.55));pointer-events:none}
+#dock{position:fixed;left:0;right:0;bottom:0;padding:0 16px calc(18px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;align-items:center;gap:10px}
+#line{max-width:620px;min-height:3.2em;text-align:center;font-size:clamp(17px,2.6vw,22px);font-weight:300;line-height:1.35;text-shadow:0 1px 14px var(--ink),0 0 3px var(--ink)}
+#bar{display:flex;gap:8px;width:min(640px,100%);background:rgba(18,4,58,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);padding:8px;border-radius:40px}
+#txt{flex:1;min-width:0;background:transparent;border:0;color:var(--text);font:inherit;font-size:16px;padding:8px 14px}
+#txt::placeholder{color:rgba(255,246,232,.55)}
+#txt:focus{outline:none}
+#bar:focus-within{outline:2px solid var(--mint)}
+button{font:inherit;font-weight:500;border:0;border-radius:30px;padding:10px 18px;cursor:pointer;color:var(--ink);background:var(--yellow)}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#mic[aria-pressed="true"]{background:var(--mint)}
+#state{font-size:13px;opacity:.85;text-shadow:0 0 8px var(--ink)}
+</style>
+</head>
+<body>
+<canvas id="gl" aria-hidden="true"></canvas>
+
+<svg id="eyes" viewBox="0 0 600 170" role="img" aria-label="Mercy’s eyes">
+  <defs>
+    <path id="almond" d="M-110 0 C-60 -62 60 -62 110 0 C60 62 -60 62 -110 0Z"/>
+    <clipPath id="clip"><use href="#almond"/></clipPath>
+  </defs>
+  <g id="eyeL" transform="translate(150 85)"><g class="lid">
+    <use href="#almond" fill="#fff"/>
+    <g clip-path="url(#clip)"><g class="iris"><circle r="34" fill="#2a0a6b"/><circle r="14" fill="#12043a"/><circle cx="-10" cy="-11" r="5" fill="#fff" opacity=".85"/></g></g>
+    <use href="#almond" fill="none" stroke="#12043a" stroke-width="5"/>
+  </g></g>
+  <g id="eyeR" transform="translate(450 85)"><g class="lid">
+    <use href="#almond" fill="#fff"/>
+    <g clip-path="url(#clip)"><g class="iris"><circle r="34" fill="#2a0a6b"/><circle r="14" fill="#12043a"/><circle cx="-10" cy="-11" r="5" fill="#fff" opacity=".85"/></g></g>
+    <use href="#almond" fill="none" stroke="#12043a" stroke-width="5"/>
+  </g></g>
+</svg>
+
+<div id="dock">
+  <div id="line" aria-live="polite">I’m Mercy. Speak, or type.</div>
+  <div id="state">idle</div>
+  <div id="bar">
+    <input id="txt" type="text" placeholder="Ask Mercy anything" autocomplete="off" aria-label="Message">
+    <button id="mic" aria-pressed="false">Listen</button>
+    <button id="send">Send</button>
+  </div>
+</div>
+
+<script>
+const $=s=>document.querySelector(s);
+const cv=$('#gl'),gl=cv.getContext('webgl');
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- shader: warped contour bands ---------- */
+const VS='attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
+const FS=`precision highp float;
+uniform vec2 r,e1,e2;uniform float t,amp,shift;
+float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*n(p);p=p*2.02+vec2(3.1,1.7);a*=.5;}return s;}
+vec3 ramp(float b){
+ vec3 c0=vec3(.165,.04,.42),c1=vec3(.83,.08,.48),c2=vec3(1.,.48,.1),c3=vec3(.96,.9,.1),c4=vec3(.18,.9,.63);
+ float x=b*4.;float f=smoothstep(0.,1.,fract(x));
+ if(x<1.)return mix(c0,c1,f);if(x<2.)return mix(c1,c2,f);if(x<3.)return mix(c2,c3,f);return mix(c3,c4,f);}
+void main(){
+ vec2 uv=(gl_FragCoord.xy-.5*r)/r.y;vec2 p=uv*2.2;
+ vec2 d1=uv-e1,d2=uv-e2;
+ float s1=exp(-dot(d1,d1)*16.),s2=exp(-dot(d2,d2)*16.);
+ p+=vec2(-d1.y,d1.x)*s1*(1.6+amp*2.)+vec2(-d2.y,d2.x)*s2*(1.6+amp*2.);
+ float k=t*.1;
+ vec2 q=vec2(fbm(p+k),fbm(p+vec2(5.2,1.3)-k));
+ vec2 w=vec2(fbm(p+3.*q+vec2(1.7,9.2)+k*1.3),fbm(p+3.*q+vec2(8.3,2.8)-k));
+ float v=fbm(p+(2.2+amp*1.6)*w);
+ float band=fract(v*7.+shift);
+ float line=smoothstep(0.,.05,band)*(1.-smoothstep(.93,1.,band));
+ vec3 col=mix(vec3(.07,.015,.2),ramp(band),line);
+ col*=1.-.4*dot(uv,uv);
+ gl_FragColor=vec4(col,1.);}`;
+let U={};
+if(gl){
+  const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);return o};
+  const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS));
+  gl.linkProgram(pr);gl.useProgram(pr);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+  const a=gl.getAttribLocation(pr,'a');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
+  ['r','e1','e2','t','amp','shift'].forEach(k=>U[k]=gl.getUniformLocation(pr,k));
+}
+function resize(){const d=Math.min(devicePixelRatio||1,1.5)*.6;cv.width=innerWidth*d;cv.height=innerHeight*d;gl&&gl.viewport(0,0,cv.width,cv.height)}
+addEventListener('resize',resize);resize();
+
+/* ---------- agent state ---------- */
+const MOODS={ // open = eyelid openness, speed = wave speed, amp = baseline ripple, drift = hue drift
+  idle:{open:.8,speed:.6,amp:.05,drift:.01},
+  listening:{open:1.15,speed:1,amp:.1,drift:.03},
+  thinking:{open:.38,speed:2.2,amp:.35,drift:.12},
+  speaking:{open:.92,speed:1.2,amp:.2,drift:.04}};
+let state='idle',open=.8,amp=0,tShift=0,time=0,shift=0,speed=.6,blink=1,gaze={x:0,y:0},mouse={x:0,y:0},level=0;
+function setState(s,label){state=s;$('#state').textContent=label||s}
+
+/* ---------- eyes ---------- */
+addEventListener('pointermove',e=>{mouse.x=(e.clientX/innerWidth-.5)*2;mouse.y=(e.clientY/innerHeight-.5)*2});
+(function blinker(){
+  const go=()=>{let n=0;const id=setInterval(()=>{n+=1;blink=Math.abs(1-n/5*2)<=1?Math.abs(1-n/5*2):1;if(n>=5){clearInterval(id);blink=1}},30);
+    setTimeout(go,1800+Math.random()*4200)};
+  setTimeout(go,2000);
+})();
+const lids=[...document.querySelectorAll('.lid')],irises=[...document.querySelectorAll('.iris')];
+const eyeEls=[$('#eyeL'),$('#eyeR')];
+
+/* ---------- mic ---------- */
+let actx,analyser,buf,micOn=false,stream;
+async function toggleMic(){
+  if(micOn){stream.getTracks().forEach(t=>t.stop());micOn=false;$('#mic').setAttribute('aria-pressed','false');$('#mic').textContent='Listen';setState('idle');return}
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    actx=actx||new (window.AudioContext||window.webkitAudioContext)();
+    const src=actx.createMediaStreamSource(stream);analyser=actx.createAnalyser();analyser.fftSize=256;src.connect(analyser);
+    buf=new Uint8Array(analyser.fftSize);micOn=true;
+    $('#mic').setAttribute('aria-pressed','true');$('#mic').textContent='Stop';setState('listening');
+  }catch(err){$('#line').textContent='Microphone blocked. Allow access in your browser to use voice.'}
+}
+$('#mic').onclick=toggleMic;
+
+/* ---------- brain: plug your agent in here ---------- */
+async function askAgent(text){
+  // Replace this stub with a call to your own backend, which calls the Claude API with your tools and memory.
+  await new Promise(r=>setTimeout(r,1600));
+  return `You said: ${text}. I'm only the face for now. Connect me to a brain.`;
+}
+function speak(text){
+  $('#line').textContent=text;
+  if(!('speechSynthesis' in window)){setState('idle');return}
+  const u=new SpeechSynthesisUtterance(text);u.rate=.88;u.pitch=.75;
+  u.onstart=()=>setState('speaking');
+  u.onend=u.onerror=()=>setState(micOn?'listening':'idle');
+  speechSynthesis.cancel();speechSynthesis.speak(u);
+}
+async function send(){
+  const v=$('#txt').value.trim();if(!v)return;
+  $('#txt').value='';$('#line').textContent=v;setState('thinking');
+  try{speak(await askAgent(v))}catch(e){$('#line').textContent='The request failed. Check your agent connection and try again.';setState('idle')}
+}
+$('#send').onclick=send;
+$('#txt').addEventListener('keydown',e=>{if(e.key==='Enter')send()});
+
+/* ---------- loop ---------- */
+let last=performance.now();
+function frame(now){
+  const dt=Math.min((now-last)/1000,.05);last=now;
+  const m=MOODS[state];
+  if(analyser){analyser.getByteTimeDomainData(buf);let s=0;for(const b of buf){const x=(b-128)/128;s+=x*x}level+=(Math.min(Math.sqrt(s/buf.length)*5,1)-level)*.3}else level*=.9;
+  let tgtAmp=m.amp+(state==='listening'?level*.9:0);
+  if(state==='speaking')tgtAmp+=.25+.25*Math.sin(now/110)*Math.sin(now/230);
+  amp+=(tgtAmp-amp)*.12;
+  speed+=(m.speed-speed)*.04;
+  time+=dt*speed*(reduce?.15:1);shift+=dt*m.drift*(reduce?.2:1);
+  open+=((m.open+(state==='listening'?level*.25:0))-open)*.1;
+  // gaze: follows cursor; wanders sideways while thinking
+  const gx=state==='thinking'?Math.sin(now/700)*.9:mouse.x,gy=state==='thinking'?-.2:mouse.y;
+  gaze.x+=(gx-gaze.x)*.08;gaze.y+=(gy-gaze.y)*.08;
+  lids.forEach(l=>l.setAttribute('transform',`scale(${1+(open-.8)*.12} ${Math.max(.04,open*blink)})`));
+  irises.forEach(i=>i.setAttribute('transform',`translate(${gaze.x*30} ${gaze.y*12})`));
+  if(gl){
+    const W=cv.clientWidth,H=cv.clientHeight,pos=eyeEls.map(e=>{const b=e.getBoundingClientRect();return[(b.left+b.width/2-W/2)/H,(H/2-(b.top+b.height/2))/H]});
+    gl.uniform2f(U.r,cv.width,cv.height);gl.uniform2f(U.e1,pos[0][0],pos[0][1]);gl.uniform2f(U.e2,pos[1][0],pos[1][1]);
+    gl.uniform1f(U.t,time);gl.uniform1f(U.amp,amp);gl.uniform1f(U.shift,shift);
+    gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
