@@ -6,7 +6,7 @@
 
 ### A calm, watchful personal agent with a psychedelic face.
 
-**[Open the live demo →](https://YOUR-USERNAME.github.io/mercy/)**
+**[Open the live demo →](https://async-avii.github.io/mercy/)**
 <br>
 <sub>The eyes follow your cursor in the live demo. GitHub can't run that inside a README, so the banner above is an animated loop.</sub>
 
